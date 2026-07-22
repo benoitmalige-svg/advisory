@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Advisory Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500&family=Lora:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0b0b09; --gold:#a8865c; --gold-lt:#c4a06a; --gold-dk:#3a2e1e;
+  --cream:#e0d8c8; --dim:#6f685f;
+  --serif:'Lora',Georgia,serif;
+  --sans:'Libre Franklin',system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--ink);color:var(--cream);font-family:var(--serif);font-weight:400;
+  overflow-x:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-height:100vh;padding:24px 16px}
+:focus-visible{outline:2px solid var(--gold-lt);outline-offset:3px}
+
+.mark{font-family:var(--sans);font-size:11px;font-weight:400;letter-spacing:.08em;
+  color:#57514a;margin-bottom:6px;text-align:center}
+
+.stage{position:relative;width:100%;max-width:940px;aspect-ratio:16/11;cursor:grab}
+.stage.drag{cursor:grabbing}
+.stage canvas{display:block;width:100%;height:100%}
+@media(max-width:700px){.stage{aspect-ratio:4/5}}
+
+.hint{font-family:var(--sans);font-size:10px;letter-spacing:.1em;color:#4b463f;
+  margin-top:2px;transition:opacity .6s;text-align:center}
+.hint.gone{opacity:0}
+
+.fallback{display:none;max-width:420px;text-align:center;font-size:16px;line-height:1.7;color:var(--dim)}
+.fallback a{color:var(--gold-lt)}
+
+/* ---------- the file ---------- */
+.scrim{position:fixed;inset:0;background:rgba(3,3,2,.9);backdrop-filter:blur(4px);
+  opacity:0;pointer-events:none;transition:opacity .35s;z-index:40;display:grid;place-items:center;padding:20px}
+.scrim.on{opacity:1;pointer-events:auto}
+
+.sheet{position:relative;width:100%;max-width:540px;max-height:88vh;overflow-y:auto;
+  color:#2a2318;border-radius:1px;
+  padding:46px 46px 42px;
+  background:
+    linear-gradient(179deg, rgba(255,255,255,.16), rgba(0,0,0,0) 42%),
+    repeating-linear-gradient(101deg, rgba(120,95,55,.020) 0 2px, rgba(0,0,0,0) 2px 5px),
+    linear-gradient(172deg,#efe4cc 0%,#e6d9bd 55%,#dccdad 100%);
+  box-shadow:0 44px 90px -24px rgba(0,0,0,.92), 0 2px 0 rgba(255,255,255,.10) inset;
+  transform:translateY(22px) scale(.988);transition:transform .38s cubic-bezier(.2,.9,.3,1)}
+.scrim.on .sheet{transform:none}
+@media(max-width:560px){.sheet{padding:34px 26px 32px}}
+
+.head{display:flex;align-items:center;gap:14px;margin-bottom:30px}
+.head span{font-family:var(--sans);font-size:9.5px;font-weight:500;letter-spacing:.2em;
+  text-transform:uppercase;color:#8d7546;white-space:nowrap}
+.head .rule{flex:1;height:1px;background:linear-gradient(90deg,rgba(141,117,70,.5),rgba(141,117,70,0))}
+
+.sheet p{font-size:16.5px;line-height:1.72;margin-bottom:16px;color:#2a2318}
+.sheet p.open{font-size:21px;line-height:1.5;color:#191308;margin-bottom:24px;letter-spacing:-.008em}
+.sheet hr{border:0;height:1px;background:rgba(120,95,55,.26);margin:28px 0 26px}
+.sheet .ast{text-align:center;color:#a08a5e;font-size:15px;letter-spacing:.3em;
+  margin:30px 0 28px;user-select:none}
+.sheet p.quiet{font-size:15px;color:#7c6a48;font-style:italic;margin-top:20px}
+
+.sheet .end{margin-top:34px;padding-top:22px;border-top:1px solid rgba(120,95,55,.3)}
+.sheet .end p{margin-bottom:0}
+.sheet a.mail{color:#191308;text-decoration:none;border-bottom:1px solid rgba(60,45,20,.5);
+  padding-bottom:1px}
+.sheet a.mail:hover{border-bottom-color:#191308}
+.sheet p.sign{margin-top:18px;font-size:15px;font-style:italic;color:#6d5c3d}
+
+.close{position:absolute;top:16px;right:16px;width:28px;height:28px;background:none;
+  border:1px solid rgba(120,95,55,.35);border-radius:50%;color:#8d7546;font-family:var(--sans);
+  font-size:12px;cursor:pointer;line-height:1}
+.close:hover{background:rgba(120,95,55,.12)}
+</style>
+</head>
+<body>
+
+<div class="mark">The Advisory Board</div>
+
+<div class="stage" id="stage"></div>
+<div class="hint" id="hint">Open the folder</div>
+
+<div class="fallback" id="fallback">
+  <p>I keep a small table. It does not fit many, on purpose.</p>
+  <p><a href="mailto:REPLACE@yourdomain.com">Write to me.</a></p>
+</div>
+
+<div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-label="The Advisory Board">
+  <div class="sheet" id="sheet"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ============================================================
+   EDIT HERE
+   ============================================================ */
+const EMAIL = 'REPLACE@yourdomain.com';
+
+/* --- look & feel dials --------------------------------------------
+   chairDistance : how close the chairs sit to the table (1.62 tucked in, 1.90 pushed back)
+   orbitSpeed    : radians per second. 0.052 is one slow turn every ~2 min. 0 stops it.
+   pendant       : brightness of the light over the table
+   ambient       : general room light. raise if it still feels like a spotlight
+   exposure      : overall image brightness
+-------------------------------------------------------------------*/
+const LOOK = { chairDistance:1.72, orbitSpeed:0.052, pendant:1.55, ambient:0.42, exposure:1.02 };
+const SEAT_COUNT = 5;
+
+const FILE = `
+  <button class="close" aria-label="Close">✕</button>
+  <div class="head"><span>The Advisory Board</span><span class="rule"></span></div>
+
+  <p class="open">I keep a small table. It does not fit many, on purpose.</p>
+
+  <p>You are the one with the answers. People bring you their situations. Your team, your clients, the founders you advise, your family. You are good at it. That is the problem.</p>
+
+  <p>Somewhere along the way you became the person who is supposed to know, and there is no version of you that gets to sit down and say I have no idea what to do here.</p>
+
+  <p>Your cofounder needs the company to go one way. Your partner needs you steady. Your board needs you certain. The friend who has known you fifteen years is still talking to who you were at thirty. Everyone you could ask needs something from the answer. And the few who could tell you something useful are the ones you cannot let see you looking.</p>
+
+  <p>So you stop looking. You make the same case to yourself for months and you still cannot tell if you are right or just afraid.</p>
+
+  <div class="ast">&#8258;</div>
+
+  <p>I do not know your business better than you do. I have never needed to.</p>
+
+  <p>For as long as I can remember I have been taking situations apart to find the rule underneath. I was looking for the one that explains the rest. Companies, marriages, careers, people who look nothing alike and keep producing the same outcome. After enough of them the recognition stops being work. Now I see the shape of a thing in the first twenty minutes, usually while you are still explaining the details you think matter.</p>
+
+  <p>You bring me the situation. I tell you what it actually is, and what happens if you keep going. Then we handle it.</p>
+
+  <p>If you have seen Pulp Fiction, you know the man they call when there is a body in the car and no time to panic. The Wolf arrives, looks once, says what happens next. Same job. Yours pays better and smells better.</p>
+
+  <div class="ast">&#8258;</div>
+
+  <p>It starts with one decision. It never stays one, because the pattern that produced it is running everywhere else at the same time. You will see it in who you hire, in what you tolerate at home, in the conversation you have been putting off for two years. That is what the three months are for.</p>
+
+  <p>It is rarely only the business. The business is usually where it shows up first, because that is the part you are allowed to have a problem with.</p>
+
+  <p>The wrong direction is obvious from the outside and invisible from the inside. Catching it now costs you nothing. Catching it in year three costs you the three years.</p>
+
+  <p>Judgment pays you in things that never happen. The deal you walk away from. The hire you do not make. The year you do not spend on the wrong version of your life. None of it shows up anywhere. You quietly do not lose.</p>
+
+  <p>I have judgment, and I do not judge you for needing it. I ran my own life through this before I offered it to anyone. It cost me the company I was known for.</p>
+
+  <p>Coaches sit at this table. Therapists sit at this table. The CEO the whole company reports to sits at this table. They spend their days giving other people the read. They come here for the read on themselves.</p>
+
+  <p>I do not say who sits here. Not in public, not to you, not after they leave. No testimonials, no names, nothing you say used for anything.</p>
+
+  <p>A seat starts at fifteen thousand for three months. For the right person that is not the expensive part of the decision.</p>
+
+  <div class="end">
+    <p>If that is you, <a class="mail" href="mailto:${EMAIL}">write to me</a> and tell me what you are facing.</p>
+    <p class="sign">Benoit</p>
+  </div>
+`;
+
+const scrim=document.getElementById('scrim'), sheet=document.getElementById('sheet');
+function openFile(){sheet.innerHTML=FILE;scrim.classList.add('on');
+  document.body.style.overflow='hidden';sheet.querySelector('.close').focus()}
+function closeFile(){scrim.classList.remove('on');document.body.style.overflow=''}
+scrim.addEventListener('click',e=>{if(e.target===scrim||e.target.classList.contains('close'))closeFile()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeFile()});
+
+const stage=document.getElementById('stage');
+if(typeof THREE==='undefined'){
+  stage.style.display='none';
+  document.getElementById('hint').style.display='none';
+  document.getElementById('fallback').style.display='block';
+} else { document.fonts.ready.then(buildRoom); }
+
+function buildRoom(){
+const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=LOOK.exposure;
+stage.appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+scene.fog=new THREE.Fog(0x0a0806,4.6,11.5);
+
+const camera=new THREE.PerspectiveCamera(38,16/11,0.1,60);
+const TARGET=new THREE.Vector3(0,0.70,0);
+
+const wood     = new THREE.MeshStandardMaterial({color:0x3b2f1f,roughness:0.40,metalness:0.06});
+const woodDark = new THREE.MeshStandardMaterial({color:0x1c1610,roughness:0.62,metalness:0.05});
+const leather  = new THREE.MeshStandardMaterial({color:0x1a1712,roughness:0.78,metalness:0.02});
+const steel    = new THREE.MeshStandardMaterial({color:0x2b2820,roughness:0.35,metalness:0.85});
+const brass    = new THREE.MeshStandardMaterial({color:0x8a6f42,roughness:0.30,metalness:0.90});
+const manila   = new THREE.MeshStandardMaterial({color:0xbda37a,roughness:0.85,metalness:0});
+const manilaTop= new THREE.MeshStandardMaterial({color:0xcbb489,roughness:0.85,metalness:0});
+const paper    = new THREE.MeshStandardMaterial({color:0xe8dfca,roughness:0.90,metalness:0});
+
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(40,40),
+  new THREE.MeshStandardMaterial({color:0x120e07,roughness:0.95,metalness:0.04}));
+floor.rotation.x=-Math.PI/2; floor.receiveShadow=true; scene.add(floor);
+
+/* ---------- round table ---------- */
+const RT = 1.42, TH = 0.74;
+const table=new THREE.Group();
+const top=new THREE.Mesh(new THREE.CylinderGeometry(RT,RT,0.07,72),wood);
+top.position.y=TH; top.castShadow=true; top.receiveShadow=true; table.add(top);
+const under=new THREE.Mesh(new THREE.CylinderGeometry(RT-0.05,RT-0.10,0.06,72),woodDark);
+under.position.y=TH-0.065; under.castShadow=true; table.add(under);
+const col=new THREE.Mesh(new THREE.CylinderGeometry(0.20,0.26,TH-0.14,32),woodDark);
+col.position.y=(TH-0.14)/2; col.castShadow=true; col.receiveShadow=true; table.add(col);
+const base=new THREE.Mesh(new THREE.CylinderGeometry(0.62,0.68,0.05,48),woodDark);
+base.position.y=0.025; base.castShadow=true; base.receiveShadow=true; table.add(base);
+scene.add(table);
+
+/* ---------- executive chair ---------- */
+const hide  = new THREE.MeshStandardMaterial({color:0x2b2219,roughness:0.52,metalness:0.04});
+const hide2 = new THREE.MeshStandardMaterial({color:0x342a1e,roughness:0.48,metalness:0.04});
+const chrome= new THREE.MeshStandardMaterial({color:0x3a362d,roughness:0.30,metalness:0.88});
+
+function makeChair(){
+  const g=new THREE.Group();
+
+  // five star base
+  for(let i=0;i<5;i++){
+    const a=(i/5)*Math.PI*2;
+    const arm=new THREE.Mesh(new THREE.BoxGeometry(0.075,0.045,0.34),chrome);
+    arm.position.set(Math.sin(a)*0.17,0.055,Math.cos(a)*0.17);
+    arm.rotation.y=a; arm.castShadow=true; g.add(arm);
+    const cast=new THREE.Mesh(new THREE.CylinderGeometry(0.032,0.032,0.035,14),chrome);
+    cast.rotation.z=Math.PI/2;
+    cast.position.set(Math.sin(a)*0.33,0.033,Math.cos(a)*0.33);
+    cast.castShadow=true; g.add(cast);
+  }
+  const gas=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.055,0.30,18),chrome);
+  gas.position.y=0.20; gas.castShadow=true; g.add(gas);
+
+  // seat: deep cushion with a rolled front edge
+  const seat=new THREE.Mesh(new THREE.BoxGeometry(0.58,0.15,0.54),hide);
+  seat.position.set(0,0.42,0.01); seat.castShadow=true; seat.receiveShadow=true; g.add(seat);
+  const lip=new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.075,0.58,20),hide);
+  lip.rotation.z=Math.PI/2; lip.position.set(0,0.415,0.27); lip.castShadow=true; g.add(lip);
+
+  // tall padded back, leaning
+  const back=new THREE.Group();
+  const pad=new THREE.Mesh(new THREE.BoxGeometry(0.56,0.66,0.15),hide);
+  pad.position.set(0,0.33,0); pad.castShadow=true; back.add(pad);
+  const lum=new THREE.Mesh(new THREE.CylinderGeometry(0.085,0.085,0.56,20),hide2);
+  lum.rotation.z=Math.PI/2; lum.position.set(0,0.13,0.055); lum.castShadow=true; back.add(lum);
+  const headrest=new THREE.Mesh(new THREE.BoxGeometry(0.50,0.20,0.15),hide2);
+  headrest.position.set(0,0.74,0.005); headrest.castShadow=true; back.add(headrest);
+  const crown=new THREE.Mesh(new THREE.CylinderGeometry(0.078,0.078,0.50,20),hide2);
+  crown.rotation.z=Math.PI/2; crown.position.set(0,0.84,0.005); crown.castShadow=true; back.add(crown);
+  back.position.set(0,0.47,-0.24); back.rotation.x=-0.11;
+  g.add(back);
+
+  // upholstered arms
+  [-0.32,0.32].forEach(x=>{
+    const rest=new THREE.Mesh(new THREE.BoxGeometry(0.10,0.075,0.40),hide2);
+    rest.position.set(x,0.685,0.02); rest.castShadow=true; g.add(rest);
+    const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.10,16),hide2);
+    cap.rotation.z=Math.PI/2; cap.position.set(x,0.685,0.22); cap.castShadow=true; g.add(cap);
+    const post=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.20,0.06),chrome);
+    post.position.set(x,0.565,0.10); post.castShadow=true; g.add(post);
+  });
+
+  return g;
+}
+
+/* ---------- unmarked folder ---------- */
+function makeFolder(){
+  const g=new THREE.Group();
+  const b=new THREE.Mesh(new THREE.BoxGeometry(0.44,0.012,0.32),manila);
+  b.position.y=0.006; b.castShadow=true; b.receiveShadow=true; g.add(b);
+  const pap=new THREE.Mesh(new THREE.BoxGeometry(0.40,0.010,0.28),paper);
+  pap.position.set(0.004,0.017,-0.004); pap.rotation.y=0.02; pap.castShadow=true; g.add(pap);
+  const flap=new THREE.Mesh(new THREE.BoxGeometry(0.44,0.013,0.20),manilaTop);
+  flap.position.set(0,0.027,0.058); flap.castShadow=true; g.add(flap);
+  const tabMat=new THREE.MeshStandardMaterial({color:0xd8c39a,roughness:0.88});
+  const tab=new THREE.Mesh(new THREE.BoxGeometry(0.19,0.055,0.008),tabMat);
+  tab.position.set(-0.10,0.052,0.152); tab.rotation.x=-0.26; tab.castShadow=true; g.add(tab);
+  g.userData.hits=[b,pap,flap,tab];
+  g.userData.glow=[tabMat,manilaTop];
+  return g;
+}
+
+/* ---------- populate ---------- */
+const CH_R = LOOK.chairDistance;
+for(let i=0;i<SEAT_COUNT;i++){
+  const a = (i/SEAT_COUNT)*Math.PI*2 + Math.PI/SEAT_COUNT;
+  const ch=makeChair();
+  ch.position.set(Math.sin(a)*CH_R, 0, Math.cos(a)*CH_R);
+  ch.rotation.y = a + Math.PI;
+  scene.add(ch);
+}
+
+const folder=makeFolder();
+folder.position.set(0.06, TH+0.035, 0.30);
+folder.rotation.y=-0.22;
+scene.add(folder);
+
+/* ---------- light: warm room, soft pendant ---------- */
+
+// a room, so light has something to fall on
+const walls=new THREE.Mesh(new THREE.CylinderGeometry(6.4,6.4,4.6,48,1,true),
+  new THREE.MeshStandardMaterial({color:0x120d08,roughness:0.98,metalness:0,side:THREE.BackSide}));
+walls.position.y=2.3; walls.receiveShadow=true; scene.add(walls);
+const ceil=new THREE.Mesh(new THREE.CircleGeometry(6.4,48),
+  new THREE.MeshStandardMaterial({color:0x151109,roughness:0.98}));
+ceil.rotation.x=Math.PI/2; ceil.position.y=4.6; scene.add(ceil);
+
+scene.add(new THREE.AmbientLight(0x3a3122,LOOK.ambient));
+scene.add(new THREE.HemisphereLight(0x3d3220,0x090705,0.22));
+
+// wide soft pendant over the table
+const sp=new THREE.SpotLight(0xffcf98,LOOK.pendant,10,0.98,0.95,1.35);
+sp.position.set(0,2.10,0); sp.target.position.set(0,TH,0);
+sp.castShadow=true; sp.shadow.mapSize.set(2048,2048);
+sp.shadow.bias=-0.0007; sp.shadow.radius=3;
+sp.shadow.camera.near=0.4; sp.shadow.camera.far=8;
+scene.add(sp); scene.add(sp.target);
+
+// drum shade, glowing inside, no bare bulb
+const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.007,0.007,1.9,10),
+  new THREE.MeshStandardMaterial({color:0x2a241a,roughness:0.5,metalness:0.7}));
+rod.position.set(0,3.25,0); scene.add(rod);
+const drum=new THREE.Mesh(new THREE.CylinderGeometry(0.46,0.52,0.30,40,1,true),
+  new THREE.MeshStandardMaterial({color:0x2c2418,roughness:0.55,metalness:0.35,side:THREE.DoubleSide}));
+drum.position.set(0,2.30,0); scene.add(drum);
+const inner=new THREE.Mesh(new THREE.CircleGeometry(0.50,40),
+  new THREE.MeshBasicMaterial({color:0xf6d5a4}));
+inner.rotation.x=Math.PI/2; inner.position.set(0,2.16,0); scene.add(inner);
+
+// low warm wash around the room so nothing reads as an interrogation
+for(let i=0;i<3;i++){
+  const a=(i/3)*Math.PI*2 + 0.6;
+  const w=new THREE.PointLight(0x8a6334,0.16,8,1.8);
+  w.position.set(Math.sin(a)*4.6, 1.95, Math.cos(a)*4.6);
+  scene.add(w);
+}
+const fillA=new THREE.PointLight(0x6d5533,0.16,6.5,1.7); fillA.position.set(0,1.55,2.6); scene.add(fillA);
+const fillB=new THREE.PointLight(0x5d4a2e,0.11,6.5,1.7); fillB.position.set(0,1.45,-2.6); scene.add(fillB);
+const rim=new THREE.DirectionalLight(0x6b5a3c,0.09); rim.position.set(-3,2.4,-2.4); scene.add(rim);
+
+/* ---------- camera ---------- */
+let az=0, el=0.42, elT=0.42, R=5.0;
+const ORBIT=LOOK.orbitSpeed;
+const clock=new THREE.Clock();
+function place(){
+  camera.position.set(
+    TARGET.x + R*Math.cos(el)*Math.sin(az),
+    TARGET.y + R*Math.sin(el),
+    TARGET.z + R*Math.cos(el)*Math.cos(az));
+  camera.lookAt(TARGET);
+}
+let dragging=false,lx=0,ly=0,moved=false;
+stage.addEventListener('pointerdown',e=>{dragging=true;moved=false;lx=e.clientX;ly=e.clientY;
+  stage.classList.add('drag');stage.setPointerCapture(e.pointerId)});
+stage.addEventListener('pointerup',()=>{dragging=false;stage.classList.remove('drag')});
+stage.addEventListener('pointermove',e=>{
+  const r=stage.getBoundingClientRect();
+  pointer.x=((e.clientX-r.left)/r.width)*2-1;
+  pointer.y=-((e.clientY-r.top)/r.height)*2+1;
+  if(dragging){
+    if(Math.abs(e.clientX-lx)+Math.abs(e.clientY-ly)>3) moved=true;
+    az  -= (e.clientX-lx)*0.006;
+    elT = Math.max(0.16,Math.min(0.76, elT+(e.clientY-ly)*0.004));
+    lx=e.clientX; ly=e.clientY;
+    document.getElementById('hint').classList.add('gone');
+  }
+});
+const ray=new THREE.Raycaster(), pointer=new THREE.Vector2(999,999);
+let over=false;
+stage.addEventListener('click',()=>{ if(over && !moved) openFile(); });
+
+function resize(){
+  const w=stage.clientWidth,h=stage.clientHeight;
+  renderer.setSize(w,h,false);
+  camera.aspect=w/h; R = w<700 ? 5.6 : 4.9; camera.fov = w<700 ? 44 : 38;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage); resize();
+
+let t=0;
+function tick(){
+  requestAnimationFrame(tick);
+  t+=0.005;
+  const dt=Math.min(clock.getDelta(),0.05);
+  if(!reduce && !dragging) az += ORBIT*dt;
+  el += (elT-el)*Math.min(1,dt*5);
+  place();
+
+  ray.setFromCamera(pointer,camera);
+  const hit = ray.intersectObjects(folder.userData.hits,false).length>0;
+  if(hit!==over){ over=hit; stage.style.cursor = hit ? 'pointer' : ''; }
+
+  const pulse = reduce ? 0 : (Math.sin(t*2.0)*0.5+0.5);
+  const e = over ? 0.42 : (0.06 + pulse*0.13);
+  folder.userData.glow.forEach(m=> m.emissive.setRGB(e*0.52,e*0.40,e*0.16));
+  const goalY = TH+0.035 + (over?0.055:0) + (reduce?0:pulse*0.010);
+  folder.position.y += (goalY - folder.position.y)*0.15;
+
+  renderer.render(scene,camera);
+}
+tick();
+}
+</script>
+</body>
+</html>
